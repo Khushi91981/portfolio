@@ -193,6 +193,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initProjectsGrid();
     initCaseStudyModal();
     initScrollProgress();
+    initAdvancedAnimations();
     initActiveNavSpy();
     initClipboardCopy();
     initInquiryForm();
@@ -825,4 +826,215 @@ function initMobileNav() {
 function updateYear() {
     const el = document.getElementById('currentYear');
     if (el) el.textContent = new Date().getFullYear();
+}
+
+/* ──────────────────────────────────────────────────────────
+   11. ADVANCED ANIMATIONS, PARALLAX & 3D TILT
+   ────────────────────────────────────────────────────────── */
+function initAdvancedAnimations() {
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // 1. Top Scroll Progress Bar
+    let progressBar = document.getElementById('scrollProgressBar');
+    if (!progressBar) {
+        progressBar = document.createElement('div');
+        progressBar.id = 'scrollProgressBar';
+        progressBar.className = 'scroll-progress-bar';
+        document.body.appendChild(progressBar);
+    }
+
+    const updateProgress = () => {
+        const scrollTop = window.scrollY || document.documentElement.scrollTop;
+        const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+        const pct = docHeight > 0 ? Math.min(100, (scrollTop / docHeight) * 100) : 0;
+        progressBar.style.width = pct + '%';
+    };
+    window.addEventListener('scroll', updateProgress, { passive: true });
+    updateProgress();
+
+    if (prefersReducedMotion) return;
+
+    // 2. Hero Parallax Ambient Orbs + Scroll Parallax
+    const heroSection = document.querySelector('.hero-section');
+    if (heroSection && !heroSection.querySelector('.hero-parallax-orb')) {
+        const orb1 = document.createElement('div');
+        orb1.className = 'hero-parallax-orb orb-1';
+        const orb2 = document.createElement('div');
+        orb2.className = 'hero-parallax-orb orb-2';
+        heroSection.prepend(orb2);
+        heroSection.prepend(orb1);
+
+        let ticking = false;
+        window.addEventListener('scroll', () => {
+            if (!ticking) {
+                window.requestAnimationFrame(() => {
+                    const y = window.scrollY;
+                    if (y < window.innerHeight * 1.4) {
+                        orb1.style.transform = `translate3d(0, ${y * 0.16}px, 0)`;
+                        orb2.style.transform = `translate3d(0, ${y * -0.12}px, 0)`;
+                    }
+                    ticking = false;
+                });
+                ticking = true;
+            }
+        }, { passive: true });
+    }
+
+    // 3. Desktop Mouse Parallax on Hero HUD Card
+    const isDesktop = window.matchMedia('(min-width: 961px) and (pointer: fine)').matches;
+    const hudCard = document.querySelector('.hero-hud-card');
+    if (isDesktop && heroSection && hudCard) {
+        heroSection.addEventListener('mousemove', (e) => {
+            const rect = heroSection.getBoundingClientRect();
+            const x = (e.clientX - rect.left) / rect.width - 0.5;
+            const y = (e.clientY - rect.top) / rect.height - 0.5;
+            hudCard.style.transform = `perspective(1000px) rotateY(${x * 5}deg) rotateX(${y * -5}deg)`;
+        });
+        heroSection.addEventListener('mouseleave', () => {
+            hudCard.style.transform = 'perspective(1000px) rotateY(0deg) rotateX(0deg)';
+        });
+    }
+
+    // 4. 3D Tilt & Spotlight Glow on Cards (Desktop)
+    if (isDesktop) {
+        const tiltTargets = document.querySelectorAll('.competency-card, .project-card-frame, .service-card, .contact-hub-card');
+        tiltTargets.forEach(card => {
+            card.classList.add('tilt-card');
+            card.addEventListener('mousemove', (e) => {
+                const rect = card.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                card.style.setProperty('--mouse-x', `${x}px`);
+                card.style.setProperty('--mouse-y', `${y}px`);
+                const rotY = ((x / rect.width) - 0.5) * 4;
+                const rotX = ((y / rect.height) - 0.5) * -4;
+                card.style.transform = `perspective(900px) rotateX(${rotX}deg) rotateY(${rotY}deg) translateY(-3px)`;
+            });
+            card.addEventListener('mouseleave', () => {
+                card.style.transform = '';
+            });
+        });
+    }
+
+    // 5. GSAP 3 + ScrollTrigger Choreography (with IntersectionObserver fallback)
+    const hasGSAP = typeof window.gsap !== 'undefined' && typeof window.ScrollTrigger !== 'undefined';
+
+    if (hasGSAP) {
+        gsap.registerPlugin(ScrollTrigger);
+
+        // Hero Entrance Timeline
+        const heroTl = gsap.timeline({ defaults: { ease: 'power4.out', duration: 0.9 } });
+        heroTl
+            .from('.hero-badge, .availability-pill', { y: 20, opacity: 0, duration: 0.6 }, 0.05)
+            .from('.hero-title', { y: 36, opacity: 0, duration: 0.85 }, 0.15)
+            .from('.hero-subtitle', { y: 24, opacity: 0, duration: 0.75 }, 0.28)
+            .from('.hero-contact-notice, .hero-actions', { y: 20, opacity: 0, stagger: 0.1, duration: 0.7 }, 0.38)
+            .from('.hero-hud-card', { y: 35, scale: 0.97, opacity: 0, duration: 0.95 }, 0.25);
+
+        // Scrubbed Parallax on Hero HUD Card (Desktop)
+        if (isDesktop && hudCard) {
+            gsap.to(hudCard, {
+                y: -36,
+                ease: 'none',
+                scrollTrigger: {
+                    trigger: '.hero-section',
+                    start: 'top top',
+                    end: 'bottom top',
+                    scrub: 1.2
+                }
+            });
+        }
+
+        // 3D Perspective Staggered Card Entrances
+        const staggerGroups = [
+            '.competency-card',
+            '.project-card-frame',
+            '.service-card',
+            '.dossier-company-tab',
+            '.contact-hub-card',
+            '.education-grid > div'
+        ];
+        staggerGroups.forEach(selector => {
+            const els = gsap.utils.toArray(selector);
+            if (!els.length) return;
+            gsap.fromTo(els,
+                { y: 24, opacity: 0, scale: 0.98 },
+                {
+                    y: 0,
+                    opacity: 1,
+                    scale: 1,
+                    duration: 0.65,
+                    stagger: 0.06,
+                    ease: 'power3.out',
+                    clearProps: 'all',
+                    scrollTrigger: {
+                        trigger: els[0],
+                        start: 'top 96%',
+                        once: true
+                    }
+                }
+            );
+        });
+        ScrollTrigger.refresh();
+    } else {
+        // Fallback: Staggered Scroll-Reveal Observer
+        const revealSelectors = '.section-head, .competency-card, .project-card-frame, .service-card, .dossier-company-tab, .contact-hub-card, .about-grid > div, .education-grid > div';
+        const revealEls = document.querySelectorAll(revealSelectors);
+        revealEls.forEach((el, idx) => {
+            el.classList.add('reveal-on-scroll');
+            el.style.transitionDelay = `${Math.min((idx % 4) * 70, 210)}ms`;
+        });
+
+        const revealObserver = new IntersectionObserver((entries, observer) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('is-visible');
+                    observer.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+
+        revealEls.forEach(el => revealObserver.observe(el));
+    }
+
+    // 6. Lightweight Magnetic Buttons (Desktop)
+    if (isDesktop) {
+        document.querySelectorAll('.btn-solid-accent, .btn-outline-minimal').forEach(btn => {
+            btn.addEventListener('mousemove', (e) => {
+                const rect = btn.getBoundingClientRect();
+                const x = (e.clientX - rect.left - rect.width / 2) * 0.2;
+                const y = (e.clientY - rect.top - rect.height / 2) * 0.2;
+                btn.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+            });
+            btn.addEventListener('mouseleave', () => {
+                btn.style.transform = '';
+            });
+        });
+    }
+
+    // 6. Animated Stat Counters (.hud-stat-num)
+    const statNums = document.querySelectorAll('.hud-stat-num');
+    const counterObserver = new IntersectionObserver((entries, observer) => {
+        entries.forEach(entry => {
+            if (!entry.isIntersecting) return;
+            const el = entry.target;
+            const raw = el.textContent.trim();
+            const match = raw.match(/^(\d+)(.*)$/);
+            if (!match) return;
+            const target = parseInt(match[1], 10);
+            const suffix = match[2] || '';
+            const duration = 900;
+            const start = performance.now();
+            const step = (now) => {
+                const progress = Math.min((now - start) / duration, 1);
+                const eased = 1 - Math.pow(1 - progress, 3);
+                el.textContent = Math.round(target * eased) + suffix;
+                if (progress < 1) requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+            observer.unobserve(el);
+        });
+    }, { threshold: 0.5 });
+
+    statNums.forEach(el => counterObserver.observe(el));
 }
